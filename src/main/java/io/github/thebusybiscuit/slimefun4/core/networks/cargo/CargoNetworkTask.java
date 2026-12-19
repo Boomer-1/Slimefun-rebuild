@@ -122,15 +122,13 @@ class CargoNetworkTask implements Runnable {
 
             // Prefer restoring the item to the slot it was withdrawn from.
             if (inv.getItem(previousSlot) == null) {
-                rest = Slimefun.getItemStackService()
-                        .addItem(inv, rest, InventoryContext.CARGO_INSERT, previousSlot);
+                rest = Slimefun.getItemStackService().addItem(inv, rest, InventoryContext.CARGO_INSERT, previousSlot);
             }
 
             // If that slot is no longer available, use the target's normal Cargo insertion slots.
             if (rest != null) {
                 ItemStackWrapper wrapper = ItemStackWrapper.wrap(rest);
-                rest = CargoUtils.insert(
-                        network, inventories, inputNode.getBlock(), inputTarget, false, rest, wrapper);
+                rest = CargoUtils.insert(network, inventories, inputNode.getBlock(), inputTarget, false, rest, wrapper);
             }
 
             if (rest != null && !manager.isItemDeletionEnabled()) {
