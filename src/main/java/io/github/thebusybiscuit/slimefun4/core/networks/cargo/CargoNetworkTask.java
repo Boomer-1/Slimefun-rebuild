@@ -201,7 +201,7 @@ class CargoNetworkTask implements Runnable {
 
             // Give each remaining node an equal share of the supply still available.
             // Any amount a node cannot accept is automatically redistributed among later nodes.
-            int share = 1 + (item.getAmount() - 1) / remainingNodes;
+            int share = calculateShare(item.getAmount(), remainingNodes);
             Optional<Block> target = network.getAttachedBlock(output);
 
             if (target.isPresent()) {
@@ -221,6 +221,21 @@ class CargoNetworkTask implements Runnable {
         }
 
         return item != null && item.getAmount() > 0 ? item : null;
+    }
+
+    /**
+     * Calculates an even share of the remaining supply for the remaining output nodes.
+     *
+     * @param remainingItems the number of items still available
+     * @param remainingNodes the number of output nodes still to visit
+     * @return the share assigned to the next output node
+     */
+    static int calculateShare(int remainingItems, int remainingNodes) {
+        if (remainingItems <= 0 || remainingNodes <= 0) {
+            return 0;
+        }
+
+        return 1 + (remainingItems - 1) / remainingNodes;
     }
 
     /**
