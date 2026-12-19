@@ -12,7 +12,6 @@ import io.github.thebusybiscuit.slimefun4.utils.SlimefunUtils;
 import io.github.thebusybiscuit.slimefun4.utils.itemstack.ItemStackWrapper;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
@@ -152,70 +151,119 @@ class CargoNetworkTask implements Runnable {
 
     @Nullable @ParametersAreNonnullByDefault
     private ItemStack distributeItem(ItemStack stack, Location inputNode, List<Location> outputNodes) {
-        ItemStack item = stack;
+        if (outputNodes.isEmpty()) {
+            return stack;
+        }
 
         var blockData = StorageCacheUtils.getBlock(inputNode);
         boolean roundrobin = Objects.equals(blockData.getData("round-robin"), "true");
         boolean smartFill = Objects.equals(blockData.getData("smart-fill"), "true");
 
-        int index = 0;
-        Collection<Location> destinations;
-        if (roundrobin) {
-            // The current round-robin index of the (unsorted) outputNodes list,
-            // or the index at which to start searching for valid output nodes
-            index = network.roundRobin.getOrDefault(inputNode, 0);
-            // Use an ArrayDeque to perform round-robin sorting
-            // Since the impl for roundRobinSort just does Deque.addLast(Deque#removeFirst)
-            // An ArrayDequeue is preferable as opposed to a LinkedList:
-            // - The number of elements does not change.
-            // - ArrayDequeue has better iterative performance
-            Deque<Location> tempDestinations = new ArrayDeque<>(outputNodes);
-            roundRobinSort(index, tempDestinations);
-            destinations = tempDestinations;
-        } else {
-            // Using an ArrayList here since we won't need to sort the destinations
-            // The ArrayList has the best performance for iteration bar a primitive array
-            destinations = new ArrayList<>(outputNodes);
+        if (!roundrobin) {
+            // With round-robin disabled, preserve the existing destination order and fill each node in turn.
+            ItemStack item = stack;
+            for (Location output : outputNodes) {
+                Optional<Block> target = network.getAttachedBlock(output);
+
+                if (target.isPresent()) {
+                    ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
+                    item = CargoUtils.insert(
+                            network, inventories, output.getBlock(), target.get(), smartFill, item, wrapper);
+
+                    if (item == null) {
+                        break;
+                    }
+                }
+            }
+
+            return item;
         }
 
+        int startIndex = Math.floorMod(network.roundRobin.getOrDefault(inputNode, 0), outputNodes.size());
+        Deque<Location> destinations = new ArrayDeque<>(outputNodes);
+        roundRobinSort(startIndex, destinations);
+
+        ItemStack item = stack;
+        int remainingNodes = destinations.size();
+        int currentIndex = startIndex;
+        int lastServedIndex = -1;
+
         for (Location output : destinations) {
+            if (item == null || remainingNodes <= 0) {
+                break;
+            }
+
+            // Give each remaining node an equal share of the supply still available.
+            // Any amount a node cannot accept is automatically redistributed among later nodes.
+            int share = (item.getAmount() + remainingNodes - 1) / remainingNodes;
             Optional<Block> target = network.getAttachedBlock(output);
 
             if (target.isPresent()) {
-                ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
-                item = CargoUtils.insert(
-                        network, inventories, output.getBlock(), target.get(), smartFill, item, wrapper);
-
-                if (item == null) {
-                    if (roundrobin) {
-                        // The output was valid, set the round robin index to the node after this one
-                        network.roundRobin.put(inputNode, (index + 1) % outputNodes.size());
-                    }
-                    break;
+                int inserted = insertShare(output.getBlock(), target.get(), item, share, smartFill);
+                if (inserted > 0) {
+                    item.setAmount(item.getAmount() - inserted);
+                    lastServedIndex = currentIndex;
                 }
             }
-            index++;
+
+            remainingNodes--;
+            currentIndex = (currentIndex + 1) % outputNodes.size();
         }
 
-        return item;
+        if (lastServedIndex >= 0) {
+            // Start the next transfer after the last node that actually received items.
+            network.roundRobin.put(inputNode, (lastServedIndex + 1) % outputNodes.size());
+        }
+
+        return item != null && item.getAmount() > 0 ? item : null;
     }
 
     /**
-     * This method sorts a given {@link Deque} of output node locations using a semi-accurate
-     * round-robin method.
+     * Attempts to insert at most the requested share into one output node.
+     *
+     * CargoUtils.insert currently processes one eligible inventory slot per call, so repeat
+     * while the node continues accepting items. Stop immediately when an attempt makes no progress.
+     */
+    @ParametersAreNonnullByDefault
+    private int insertShare(Block node, Block target, ItemStack available, int requested, boolean smartFill) {
+        int amountToInsert = Math.min(available.getAmount(), requested);
+        ItemStack portion = available.clone();
+        portion.setAmount(amountToInsert);
+        int inserted = 0;
+
+        while (portion != null && portion.getAmount() > 0) {
+            int amountBefore = portion.getAmount();
+            ItemStackWrapper wrapper = ItemStackWrapper.wrap(portion);
+            portion = CargoUtils.insert(network, inventories, node, target, smartFill, portion, wrapper);
+
+            if (portion == null) {
+                inserted += amountBefore;
+                break;
+            }
+
+            int amountAfter = portion.getAmount();
+            inserted += amountBefore - amountAfter;
+
+            if (amountAfter >= amountBefore) {
+                break;
+            }
+        }
+
+        return inserted;
+    }
+
+    /**
+     * Rotates the destination deque so the node at the given index is considered first.
      *
      * @param index
      *            The round-robin index of the input node
      * @param outputNodes
-     *            A {@link Deque} of {@link Location Locations} of the output nodes
+     *            The output node locations to rotate
      */
     private void roundRobinSort(int index, Deque<Location> outputNodes) {
-        if (index < outputNodes.size()) {
-            // Not ideal but actually not bad performance-wise over more elegant alternatives
-            for (int i = 0; i < index; i++) {
-                Location temp = outputNodes.removeFirst();
-                outputNodes.add(temp);
-            }
+        for (int i = 0; i < index; i++) {
+            Location temp = outputNodes.removeFirst();
+            outputNodes.addLast(temp);
         }
     }
 }
