@@ -198,31 +198,62 @@ class CargoNetworkTask implements Runnable {
         roundRobinSort(startIndex, destinations);
 
         ItemStack item = stack;
-        int remainingNodes = destinations.size();
+        List<Location> candidates = new ArrayList<>(destinations);
         Location lastServed = null;
 
-        for (Location output : destinations) {
-            if (item == null || remainingNodes <= 0) {
-                break;
-            }
+        // Repeat with nodes that accepted their full share. This lets earlier nodes take
+        // any remaining supply when a later node is unavailable or has limited capacity.
+        while (item != null && item.getAmount() > 0 && !candidates.isEmpty()) {
+            int remainingNodes = candidates.size();
+            List<Location> nextCandidates = new ArrayList<>();
+            Location lastFullyServed = null;
 
-            // Give each remaining node an equal share of the supply still available.
-            // Any amount a node cannot accept is automatically redistributed among later nodes.
-            int share = calculateShare(item.getAmount(), remainingNodes);
-            Optional<Block> target = network.getAttachedBlock(output);
+            for (Location output : candidates) {
+                if (item == null || item.getAmount() <= 0) {
+                    break;
+                }
 
-            if (target.isPresent()) {
-                int inserted = insertShare(output.getBlock(), target.get(), item, share, smartFill);
+                // Give each remaining node an equal share of the supply still available.
+                int share = calculateShare(item.getAmount(), remainingNodes);
+                int inserted = 0;
+                Optional<Block> target = network.getAttachedBlock(output);
+
+                if (target.isPresent()) {
+                    inserted = insertShare(output.getBlock(), target.get(), item, share, smartFill);
+                }
+
                 if (inserted > 0) {
                     item.setAmount(item.getAmount() - inserted);
                     lastServed = output;
                     if (item.getAmount() <= 0) {
                         item = null;
+                        break;
                     }
                 }
+
+                // A node that accepted less than its share could not accept more this pass.
+                // Only nodes that accepted the full share need another opportunity.
+                if (inserted == share && inserted > 0) {
+                    nextCandidates.add(output);
+                    lastFullyServed = output;
+                }
+
+                remainingNodes--;
             }
 
-            remainingNodes--;
+            if (nextCandidates.isEmpty()) {
+                break;
+            }
+
+            // Rotate the next pass so the node after the last fully served node goes first.
+            if (lastFullyServed != null) {
+                int nextStart = (nextCandidates.indexOf(lastFullyServed) + 1) % nextCandidates.size();
+                Deque<Location> nextDestinations = new ArrayDeque<>(nextCandidates);
+                roundRobinSort(nextStart, nextDestinations);
+                candidates = new ArrayList<>(nextDestinations);
+            } else {
+                candidates = nextCandidates;
+            }
         }
 
         if (lastServed != null) {
