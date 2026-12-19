@@ -1,0 +1,114 @@
+#########################################################################
+# Database type. Available options: SQLITE, MYSQL, POSTGRESQL
+# Note: When switching database types, data will not be migrated automatically.
+storageType: SQLITE
+
+# Use Base64 encoding for data fields
+base64EncodeVal: true
+
+# Chunk data loading mode
+# Available options:
+# - LOAD_WITH_CHUNK: Loads Slimefun chunk data when a chunk is first loaded
+#   during the current server session.
+# - LOAD_ON_STARTUP: Loads all chunk data at server startup.
+#   This may significantly increase server startup time.
+# By default, LOAD_WITH_CHUNK is recommended to reduce unnecessary memory usage.
+# If you experience noticeable lag when loading chunks, change this to LOAD_ON_STARTUP.
+dataLoadMode: LOAD_WITH_CHUNK
+#########################################################################
+
+#########################################################################
+# Number of database read and write threads
+# When using MySQL, it is recommended to set the maximum number of connections
+# to the combined number of read and write threads.
+# The number of read threads should be greater than the number of write threads.
+# Note: More threads do not necessarily mean better performance.
+# Too many threads can actually reduce performance. Allocate an appropriate number.
+
+# Number of read threads
+readExecutorThread: 10
+
+# Number of write threads
+writeExecutorThread: 5
+#########################################################################
+
+#########################################################################
+# Delayed writing feature
+# This feature prevents unnecessary database writes caused by frequent data changes.
+# When enabled, after data is modified, the system waits for the specified
+# number of seconds (delayedSecond). If no further changes occur during this
+# period, the data is written to the database.
+# When a forced save occurs, pending data is added directly to the write queue.
+
+delayedWriting:
+  # Whether to enable delayed writing
+  enable: true
+
+  # Delay before writing data, in seconds
+  delayedSecond: 5
+
+  # Forced save interval, in seconds
+  forceSavePeriod: 300
+#########################################################################
+
+#########################################################################
+# SQLite configuration
+sqlite:
+  maxConnection: 5
+#########################################################################
+
+#########################################################################
+# MySQL configuration
+mysql:
+  # Database server address
+  host: "127.0.0.1"
+
+  # Database server port
+  port: 3306
+
+  # Database name
+  database: ""
+
+  # Table prefix
+  tablePrefix: ""
+
+  # Database username
+  user: ""
+
+  # Database password
+  password: ""
+
+  # Whether to use an encrypted connection
+  useSSL: false
+
+  # Maximum number of connections
+  maxConnection: 15
+#########################################################################
+
+#########################################################################
+# PostgreSQL configuration
+postgresql:
+  # Database server address
+  host: "127.0.0.1"
+
+  # Database server port
+  port: 3306
+
+  # Database name
+  database: ""
+
+  # Table prefix
+  tablePrefix: ""
+
+  # Database username
+  user: ""
+
+  # Database password
+  password: ""
+
+  # Whether to use an encrypted connection
+  useSSL: false
+
+  # Maximum number of connections
+  maxConnection: 15
+#########################################################################

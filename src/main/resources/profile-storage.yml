@@ -1,0 +1,89 @@
+#########################################################################
+# Database type. Available options: SQLITE, MYSQL, POSTGRESQL
+# Note: Data will not be migrated automatically when switching database types.
+# Note: When using MySQL across multiple servers, make sure to set
+#       allow-open-when-owner-offline to false in config.yml.
+#       This prevents players from opening the same backpack on different
+#       servers and duplicating items.
+storageType: SQLITE
+
+# Use Base64 encoding for data fields
+base64EncodeVal: true
+#########################################################################
+
+#########################################################################
+# Number of database read and write threads
+# When using MySQL, it is recommended to set the maximum number of
+# connections equal to the combined number of read and write threads.
+# The number of read threads should be greater than the number of write threads.
+# Note: More threads do not necessarily mean better performance.
+# Too many threads can actually reduce performance. Allocate an appropriate number.
+
+# Number of read threads
+readExecutorThread: 7
+
+# Number of write threads
+writeExecutorThread: 3
+#########################################################################
+
+#########################################################################
+# SQLite configuration
+sqlite:
+  maxConnection: 5
+#########################################################################
+
+#########################################################################
+# MySQL configuration
+mysql:
+  # Database server address
+  host: "127.0.0.1"
+
+  # Database server port
+  port: 3306
+
+  # Database name
+  database: ""
+
+  # Table prefix
+  tablePrefix: ""
+
+  # Database username
+  user: ""
+
+  # Database password
+  password: ""
+
+  # Whether to use an encrypted connection
+  useSSL: false
+
+  # Maximum number of connections
+  maxConnection: 10
+#########################################################################
+
+#########################################################################
+# PostgreSQL configuration
+postgresql:
+  # Database server address
+  host: "127.0.0.1"
+
+  # Database server port
+  port: 3306
+
+  # Database name
+  database: ""
+
+  # Table prefix
+  tablePrefix: ""
+
+  # Database username
+  user: ""
+
+  # Database password
+  password: ""
+
+  # Whether to use an encrypted connection
+  useSSL: false
+
+  # Maximum number of connections
+  maxConnection: 10
+#########################################################################

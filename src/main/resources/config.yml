@@ -1,0 +1,132 @@
+# Options:
+#    auto-update - Automatically check GitHub for new versions and updates
+#    armor-update-interval - Update interval for Slimefun armor effects
+#    enable-armor-effects - Enable or disable armor effects
+#    chat-prefix - Prefix used for all Slimefun messages
+#    auto-save-delay-in-minutes - Automatic data save interval, in minutes
+#    legacy-ore-washer - Whether to use the legacy Ore Washer mechanics
+#    legacy-dust-washer - Whether to use the legacy Dust Washer mechanics
+#    legacy-ore-grinder - Whether to use the legacy Ore Grinder mechanics
+#    language - Language used for Slimefun text (does not include items)
+#    enable-translations - Enable or disable multilingual support
+#    backwards-compatibility - Enable legacy item compatibility mode.
+#                             Disabling this uses the new item system
+#                             and improves performance.
+#    log-duplicate-block-entries - Whether to log warnings about duplicate block entries
+#    burn-players-when-radioactive - Whether players exposed to radiation should catch fire
+#    drop-excess-sf-give-items - Whether excess Slimefun items given by commands
+#                               should drop on the ground when the inventory is full
+#    backup-data - Automatically back up data
+#    bypass-environment-check - Skip compatibility checks
+#                             (Note: Support requests will not be accepted when enabled)
+
+options:
+  auto-update: false
+  chat-prefix: '&a&lSlimefun 4 &7> '
+  armor-update-interval: 10
+  enable-armor-effects: true
+  enable-radiation: true
+  radiation-update-interval: 1
+  radiation-grace-period: 15
+  rainbow-armor-update-interval: 3
+  auto-save-delay-in-minutes: 10
+  legacy-ore-washer: false
+  legacy-dust-washer: false
+  legacy-ore-grinder: false
+  language: en-US
+  enable-translations: true
+  log-duplicate-block-entries: true
+  burn-players-when-radioactive: true
+  drop-excess-sf-give-items: false
+  backup-data: true
+  drop-block-creative: true
+  bypass-environment-check: false
+  bypass-item-length-check: false
+  max-gps-waypoints: 100
+
+guide:
+  # Whether to display vanilla crafting recipes in the Slimefun Guide
+  show-vanilla-recipes: true
+
+  # Whether to automatically give players a Slimefun Guide when they first join the server
+  receive-on-first-join: true
+
+  # Whether hidden items should appear in search results
+  show-hidden-item-groups-in-search: false
+
+researches:
+  # Whether players in Creative Mode can unlock research for free
+  free-in-creative-mode: true
+
+  # Whether to launch fireworks when research is unlocked
+  enable-fireworks: false
+
+  # Whether to use in-game currency instead of experience to unlock research
+  use-money-unlock: false
+
+  # Conversion rate for automatically converting experience costs into in-game currency
+  currency-cost-convert-rate: 25.0
+
+  # Whether to disable the animation when unlocking research
+  disable-learning-animation: true
+
+URID:
+  info-delay: 3000
+  custom-ticker-delay: 10
+  enable-tickers: true
+
+networks:
+  max-size: 200
+  cargo-ticker-delay: 0
+  enable-visualizer: true
+  delete-excess-items: false
+
+talismans:
+  use-actionbar: true
+
+metrics:
+  auto-update: false
+
+backpack:
+  # Whether backpacks can be opened when their owners are offline
+  allow-open-when-owner-offline: true
+
+research-ranks:
+  - Chick
+  - Little Cow
+  - Spider
+  - Villager
+  - Pioneer
+  - Student
+  - Intern
+  - Unqualified Student
+  - Student
+  - Clumsy Apprentice
+  - Apprentice
+  - Skilled Apprentice
+  - Mage Apprentice
+  - Distinguished Mage
+  - Young Magician
+  - Clumsy Magician
+  - Ordinary Magician
+  - Magician
+  - Skilled Magician
+  - Trick Magician
+  - Expert Magician
+  - Distinguished Magician
+  - Clumsy Wizard
+  - Wizard
+  - Ordinary Wizard
+  - Trick Wizard
+  - Distinguished Wizard
+  - Excellent Wizard
+  - Young Master
+  - Clumsy Master
+  - Apprentice Master
+  - Qualified Master
+  - Master
+  - Trick Master
+  - Distinguished Master
+  - Excellent Master
+  - Grand Master
+  - Chosen One
