@@ -217,6 +217,9 @@ class CargoNetworkTask implements Runnable {
                 if (inserted > 0) {
                     item.setAmount(item.getAmount() - inserted);
                     lastServed = output;
+                    if (item.getAmount() <= 0) {
+                        item = null;
+                    }
                 }
             }
 
