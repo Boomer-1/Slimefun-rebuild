@@ -163,15 +163,19 @@ class CargoNetworkTask implements Runnable {
             // With round-robin disabled, preserve the existing destination order and fill each node in turn.
             ItemStack item = stack;
             for (Location output : outputNodes) {
+                if (item == null) {
+                    break;
+                }
+
                 Optional<Block> target = network.getAttachedBlock(output);
 
                 if (target.isPresent()) {
-                    ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
-                    item = CargoUtils.insert(
-                            network, inventories, output.getBlock(), target.get(), smartFill, item, wrapper);
-
-                    if (item == null) {
-                        break;
+                    int inserted = insertShare(output.getBlock(), target.get(), item, item.getAmount(), smartFill);
+                    if (inserted > 0) {
+                        item.setAmount(item.getAmount() - inserted);
+                        if (item.getAmount() <= 0) {
+                            item = null;
+                        }
                     }
                 }
             }
