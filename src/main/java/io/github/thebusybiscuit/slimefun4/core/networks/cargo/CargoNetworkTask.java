@@ -183,14 +183,16 @@ class CargoNetworkTask implements Runnable {
             return item;
         }
 
-        int startIndex = Math.floorMod(network.roundRobin.getOrDefault(inputNode, 0), outputNodes.size());
+        Location previouslyServed = network.roundRobin.get(inputNode);
+        int previousIndex = previouslyServed == null ? -1 : outputNodes.indexOf(previouslyServed);
+        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % outputNodes.size();
+
         Deque<Location> destinations = new ArrayDeque<>(outputNodes);
         roundRobinSort(startIndex, destinations);
 
         ItemStack item = stack;
         int remainingNodes = destinations.size();
-        int currentIndex = startIndex;
-        int lastServedIndex = -1;
+        Location lastServed = null;
 
         for (Location output : destinations) {
             if (item == null || remainingNodes <= 0) {
@@ -206,17 +208,16 @@ class CargoNetworkTask implements Runnable {
                 int inserted = insertShare(output.getBlock(), target.get(), item, share, smartFill);
                 if (inserted > 0) {
                     item.setAmount(item.getAmount() - inserted);
-                    lastServedIndex = currentIndex;
+                    lastServed = output;
                 }
             }
 
             remainingNodes--;
-            currentIndex = (currentIndex + 1) % outputNodes.size();
         }
 
-        if (lastServedIndex >= 0) {
-            // Start the next transfer after the last node that actually received items.
-            network.roundRobin.put(inputNode, (lastServedIndex + 1) % outputNodes.size());
+        if (lastServed != null) {
+            // Store the actual node, not a list index, so network changes cannot corrupt the rotation.
+            network.roundRobin.put(inputNode, lastServed);
         }
 
         return item != null && item.getAmount() > 0 ? item : null;
