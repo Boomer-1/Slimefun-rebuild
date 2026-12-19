@@ -318,9 +318,9 @@ class CargoNetworkTask implements Runnable {
      * Rotates the destination deque so the node at the given index is considered first.
      *
      * @param index
-     *            The round-robin index of the input node
+     *            The index of the destination that should be considered first
      * @param outputNodes
-     *            The output node locations to rotate
+     *            The destination node locations to rotate
      */
     private void roundRobinSort(int index, Deque<Location> outputNodes) {
         for (int i = 0; i < index; i++) {
