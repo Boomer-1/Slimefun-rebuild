@@ -109,30 +109,32 @@ class CargoNetworkTask implements Runnable {
         }
 
         if (stack != null) {
-            insertItem(inputTarget, previousSlot, stack);
+            insertItem(inputNode, inputTarget, previousSlot, stack);
         }
     }
 
     @ParametersAreNonnullByDefault
-    private void insertItem(Block inputTarget, int previousSlot, ItemStack item) {
+    private void insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
         Inventory inv = inventories.get(inputTarget.getLocation());
 
         if (inv != null) {
-            ItemStack rest;
+            ItemStack rest = item;
 
-            // Check if the original slot hasn't been occupied in the meantime
+            // Prefer restoring the item to the slot it was withdrawn from.
             if (inv.getItem(previousSlot) == null) {
-                rest = Slimefun.getItemStackService().addItem(inv, item, InventoryContext.CARGO_INSERT, previousSlot);
-                if (rest != null) {
-                    rest = Slimefun.getItemStackService().addItem(inv, rest, InventoryContext.CARGO_INSERT);
-                }
-            } else {
-                // Try to add the item into another available slot then
-                rest = Slimefun.getItemStackService().addItem(inv, item, InventoryContext.CARGO_INSERT);
+                rest = Slimefun.getItemStackService()
+                        .addItem(inv, rest, InventoryContext.CARGO_INSERT, previousSlot);
+            }
+
+            // If that slot is no longer available, use the target's normal Cargo insertion slots.
+            if (rest != null) {
+                ItemStackWrapper wrapper = ItemStackWrapper.wrap(rest);
+                rest = CargoUtils.insert(
+                        network, inventories, inputNode.getBlock(), inputTarget, false, rest, wrapper);
             }
 
             if (rest != null && !manager.isItemDeletionEnabled()) {
-                // If the item still couldn't be inserted, simply drop it on the ground
+                // If the item still couldn't be inserted, simply drop it on the ground.
                 SlimefunUtils.spawnItem(inputTarget.getLocation().add(0, 1, 0), rest, ItemSpawnReason.CARGO_OVERFLOW);
             }
         } else {
@@ -141,9 +143,15 @@ class CargoNetworkTask implements Runnable {
             if (menu != null) {
                 if (menu.getItemInSlot(previousSlot) == null) {
                     menu.replaceExistingItem(previousSlot, item);
-                } else if (!manager.isItemDeletionEnabled()) {
-                    SlimefunUtils.spawnItem(
-                            inputTarget.getLocation().add(0, 1, 0), item, ItemSpawnReason.CARGO_OVERFLOW);
+                } else {
+                    ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
+                    ItemStack rest = CargoUtils.insert(
+                            network, inventories, inputNode.getBlock(), inputTarget, false, item, wrapper);
+
+                    if (rest != null && !manager.isItemDeletionEnabled()) {
+                        SlimefunUtils.spawnItem(
+                                inputTarget.getLocation().add(0, 1, 0), rest, ItemSpawnReason.CARGO_OVERFLOW);
+                    }
                 }
             }
         }
