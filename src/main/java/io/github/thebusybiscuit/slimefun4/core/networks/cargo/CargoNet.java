@@ -109,6 +109,7 @@ public class CargoNet extends AbstractItemNetwork implements HologramOwner {
         if (from == NetworkComponent.TERMINUS) {
             inputNodes.remove(l);
             outputNodes.remove(l);
+            roundRobin.remove(l);
         }
 
         if (to == NetworkComponent.TERMINUS) {
