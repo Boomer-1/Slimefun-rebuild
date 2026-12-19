@@ -34,6 +34,30 @@ class TestCargoNetworkTask {
     }
 
     @Test
+    @DisplayName("Round-robin reuses earlier nodes when the final node cannot accept items")
+    void testRedistributionToEarlierNodes() {
+        int remainingItems = 10;
+
+        int firstNodeShare = CargoNetworkTask.calculateShare(remainingItems, 3);
+        remainingItems -= firstNodeShare;
+
+        int secondNodeShare = CargoNetworkTask.calculateShare(remainingItems, 2);
+        remainingItems -= secondNodeShare;
+
+        // The final node cannot accept its share, so the next pass uses the two
+        // nodes that accepted their full shares in the first pass.
+        int firstNodeSecondShare = CargoNetworkTask.calculateShare(remainingItems, 2);
+        remainingItems -= firstNodeSecondShare;
+
+        int secondNodeSecondShare = CargoNetworkTask.calculateShare(remainingItems, 1);
+        remainingItems -= secondNodeSecondShare;
+
+        Assertions.assertEquals(6, firstNodeShare + firstNodeSecondShare);
+        Assertions.assertEquals(4, secondNodeShare + secondNodeSecondShare);
+        Assertions.assertEquals(0, remainingItems);
+    }
+
+    @Test
     @DisplayName("Round-robin handles empty supply and no remaining nodes")
     void testEmptyDistribution() {
         Assertions.assertEquals(0, CargoNetworkTask.calculateShare(0, 3));
