@@ -45,7 +45,7 @@ public class CargoNet extends AbstractItemNetwork implements HologramOwner {
     private final Set<Location> inputNodes = new HashSet<>();
     private final Set<Location> outputNodes = new HashSet<>();
 
-    protected final Map<Location, Integer> roundRobin = new HashMap<>();
+    protected final Map<Location, Location> roundRobin = new HashMap<>();
     private int tickDelayThreshold = 0;
 
     public static @Nullable CargoNet getNetworkFromLocation(@Nonnull Location l) {
