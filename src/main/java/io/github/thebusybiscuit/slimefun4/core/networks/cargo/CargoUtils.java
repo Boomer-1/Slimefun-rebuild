@@ -207,15 +207,9 @@ final class CargoUtils {
     @Nullable static ItemStackAndInteger peekWithdraw(
             AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target) {
         DirtyChestMenu menu = getChestMenu(target);
-        if (menu != null) {
-            for (int slot : menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null)) {
-                ItemStack item = menu.getItemInSlot(slot);
-                if (matchesFilter(network, node, item)) {
-                    return new ItemStackAndInteger(item.clone(), slot);
-                }
-            }
-        } else if (hasInventory(target)) {
-            Inventory inventory = inventories.get(target.getLocation());
+        Inventory inventory = menu == null ? null : menu.toInventory();
+        if (menu == null && hasInventory(target)) {
+            inventory = inventories.get(target.getLocation());
             if (inventory == null) {
                 BlockState state = target.getState(false);
                 if (!(state instanceof InventoryHolder holder)) {
@@ -224,16 +218,38 @@ final class CargoUtils {
                 inventory = holder.getInventory();
                 inventories.put(target.getLocation(), inventory);
             }
-            ItemStack[] contents = inventory.getContents();
+        }
+        if (inventory == null) {
+            return null;
+        }
+
+        int[] slots;
+        if (menu != null) {
+            slots = menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null);
+        } else {
             int[] range = getOutputSlotRange(inventory);
-            for (int slot = range[0]; slot < range[1]; slot++) {
-                ItemStack item = contents[slot];
-                if (matchesFilter(network, node, item)) {
-                    return new ItemStackAndInteger(item.clone(), slot);
-                }
+            slots = new int[range[1] - range[0]];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = range[0] + i;
             }
         }
-        return null;
+
+        ItemStack template = null;
+        int firstSlot = -1;
+        for (int slot : slots) {
+            ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (!matchesFilter(network, node, item)) {
+                continue;
+            }
+            if (template == null) {
+                template = item.clone();
+                firstSlot = slot;
+            } else if (SlimefunUtils.isItemSimilar(
+                    ItemStackWrapper.wrap(item), ItemStackWrapper.wrap(template), true, false)) {
+                template.setAmount(template.getAmount() + item.getAmount());
+            }
+        }
+        return template == null ? null : new ItemStackAndInteger(template, firstSlot);
     }
 
     /**
