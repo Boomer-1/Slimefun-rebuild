@@ -92,6 +92,12 @@ class CargoNetworkTask implements Runnable {
     @ParametersAreNonnullByDefault
     private void routeItems(
             Location inputNode, Block inputTarget, int frequency, Map<Integer, List<Location>> outputNodes) {
+        for (ItemStackAndInteger pendingReturn : new ArrayList<>(network.getPendingReturns(inputNode))) {
+            if (insertItem(inputNode, inputTarget, pendingReturn.getInt(), pendingReturn.getItem())) {
+                network.removePendingReturn(inputNode, pendingReturn);
+            }
+        }
+
         ItemStackAndInteger available =
                 CargoUtils.peekWithdraw(network, inventories, inputNode.getBlock(), inputTarget);
         if (available == null) {
@@ -164,8 +170,9 @@ class CargoNetworkTask implements Runnable {
             }
         }
 
-        if (remaining != null && remaining.getAmount() > 0) {
-            insertItem(inputNode, inputTarget, withdrawn.getInt(), remaining);
+        if (remaining != null && remaining.getAmount() > 0
+                && !insertItem(inputNode, inputTarget, withdrawn.getInt(), remaining)) {
+            network.queuePendingReturn(inputNode, remaining, withdrawn.getInt());
         }
 
         if (roundRobin && lastServed != null) {
@@ -255,32 +262,30 @@ class CargoNetworkTask implements Runnable {
     }
 
     @ParametersAreNonnullByDefault
-    private void insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
+    private boolean insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
         Inventory inventory = inventories.get(inputTarget.getLocation());
         if (inventory != null) {
-            ItemStack remainder = item;
-            if (inventory.getItem(previousSlot) == null) {
-                remainder = Slimefun.getItemStackService()
-                        .addItem(inventory, remainder, InventoryContext.CARGO_INSERT, previousSlot);
+            ItemStack existing = inventory.getItem(previousSlot);
+            if (existing == null || existing.getType().isAir()) {
+                inventory.setItem(previousSlot, item);
+                return true;
             }
-            if (remainder != null) {
-                remainder = insertRemainder(inputNode, inputTarget, remainder);
-            }
-            if (remainder != null && !manager.isItemDeletionEnabled()) {
-                SlimefunUtils.spawnItem(
-                        inputTarget.getLocation().add(0, 1, 0), remainder, ItemSpawnReason.CARGO_OVERFLOW);
-            }
-            return;
+
+            return insertRemainder(inputNode, inputTarget, item) == null;
         }
 
         DirtyChestMenu menu = CargoUtils.getChestMenu(inputTarget);
         if (menu != null) {
-            ItemStack remainder = insertRemainder(inputNode, inputTarget, item);
-            if (remainder != null && !manager.isItemDeletionEnabled()) {
-                SlimefunUtils.spawnItem(
-                        inputTarget.getLocation().add(0, 1, 0), remainder, ItemSpawnReason.CARGO_OVERFLOW);
+            ItemStack existing = menu.getItemInSlot(previousSlot);
+            if (existing == null || existing.getType().isAir()) {
+                menu.replaceExistingItem(previousSlot, item);
+                return true;
             }
+
+            return insertRemainder(inputNode, inputTarget, item) == null;
         }
+
+        return false;
     }
 
     /**
