@@ -305,7 +305,7 @@ final class CargoUtils {
                     inventory.getMaxStackSize());
             ComparisonResult comparison =
                     Slimefun.getItemStackService().matches(existing, template, MatchContext.STACK_MERGE);
-            if (comparison == ComparisonResult.NO_MATCH
+            if (comparison != ComparisonResult.MATCH
                     && !SlimefunUtils.isItemSimilarWithoutVirtualItems(existing, wrapper, true, false)) {
                 continue;
             }
