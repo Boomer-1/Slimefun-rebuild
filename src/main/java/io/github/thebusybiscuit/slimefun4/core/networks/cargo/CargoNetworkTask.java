@@ -252,6 +252,35 @@ class CargoNetworkTask implements Runnable {
         return 1 + (remainingItems - 1) / remainingNodes;
     }
 
+    @ParametersAreNonnullByDefault
+    private void insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
+        Inventory inventory = inventories.get(inputTarget.getLocation());
+        if (inventory != null) {
+            ItemStack remainder = item;
+            if (inventory.getItem(previousSlot) == null) {
+                remainder = Slimefun.getItemStackService()
+                        .addItem(inventory, remainder, InventoryContext.CARGO_INSERT, previousSlot);
+            }
+            if (remainder != null) {
+                remainder = insertRemainder(inputNode, inputTarget, remainder);
+            }
+            if (remainder != null && !manager.isItemDeletionEnabled()) {
+                SlimefunUtils.spawnItem(
+                        inputTarget.getLocation().add(0, 1, 0), remainder, ItemSpawnReason.CARGO_OVERFLOW);
+            }
+            return;
+        }
+
+        DirtyChestMenu menu = CargoUtils.getChestMenu(inputTarget);
+        if (menu != null) {
+            ItemStack remainder = insertRemainder(inputNode, inputTarget, item);
+            if (remainder != null && !manager.isItemDeletionEnabled()) {
+                SlimefunUtils.spawnItem(
+                        inputTarget.getLocation().add(0, 1, 0), remainder, ItemSpawnReason.CARGO_OVERFLOW);
+            }
+        }
+    }
+
     /**
      * Repeatedly returns leftover items to the input inventory until all items are inserted
      * or CargoUtils cannot make further progress in any eligible slot.
