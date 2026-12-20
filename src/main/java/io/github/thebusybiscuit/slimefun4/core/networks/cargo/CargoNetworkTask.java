@@ -10,9 +10,7 @@ import io.github.thebusybiscuit.slimefun4.implementation.Slimefun;
 import io.github.thebusybiscuit.slimefun4.implementation.SlimefunItems;
 import io.github.thebusybiscuit.slimefun4.utils.SlimefunUtils;
 import io.github.thebusybiscuit.slimefun4.utils.itemstack.ItemStackWrapper;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +92,8 @@ class CargoNetworkTask implements Runnable {
     @ParametersAreNonnullByDefault
     private void routeItems(
             Location inputNode, Block inputTarget, int frequency, Map<Integer, List<Location>> outputNodes) {
-        ItemStackAndInteger available = CargoUtils.peekWithdraw(network, inventories, inputNode.getBlock(), inputTarget);
+        ItemStackAndInteger available =
+                CargoUtils.peekWithdraw(network, inventories, inputNode.getBlock(), inputTarget);
         if (available == null) {
             return;
         }
@@ -121,7 +120,8 @@ class CargoNetworkTask implements Runnable {
             }
         }
 
-        Map<Location, Integer> plan = createTransferPlan(destinations, capacities, template.getAmount(), roundRobin, inputNode);
+        Map<Location, Integer> plan = createTransferPlan(
+                destinations, capacities, template.getAmount(), roundRobin, inputNode);
         int plannedAmount = plan.values().stream().mapToInt(Integer::intValue).sum();
         if (plannedAmount <= 0) {
             return;
@@ -307,18 +307,4 @@ class CargoNetworkTask implements Runnable {
         return inserted;
     }
 
-    /**
-     * Rotates the destination deque so the node at the given index is considered first.
-     *
-     * @param index
-     *            The index of the destination that should be considered first
-     * @param outputNodes
-     *            The destination node locations to rotate
-     */
-    private void roundRobinSort(int index, Deque<Location> outputNodes) {
-        for (int i = 0; i < index; i++) {
-            Location temp = outputNodes.removeFirst();
-            outputNodes.addLast(temp);
-        }
-    }
 }
