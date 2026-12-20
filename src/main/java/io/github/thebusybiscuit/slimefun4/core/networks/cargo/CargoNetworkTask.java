@@ -94,170 +94,146 @@ class CargoNetworkTask implements Runnable {
     @ParametersAreNonnullByDefault
     private void routeItems(
             Location inputNode, Block inputTarget, int frequency, Map<Integer, List<Location>> outputNodes) {
-        ItemStackAndInteger slot = CargoUtils.withdraw(network, inventories, inputNode.getBlock(), inputTarget);
-
-        if (slot == null) {
+        ItemStackAndInteger available = CargoUtils.peekWithdraw(network, inventories, inputNode.getBlock(), inputTarget);
+        if (available == null) {
             return;
         }
 
-        ItemStack stack = slot.getItem();
-        int previousSlot = slot.getInt();
         List<Location> destinations = outputNodes.get(frequency);
-
-        if (destinations != null) {
-            stack = distributeItem(stack, inputNode, destinations);
+        if (destinations == null || destinations.isEmpty()) {
+            return;
         }
 
-        if (stack != null) {
-            insertItem(inputNode, inputTarget, previousSlot, stack);
-        }
-    }
-
-    @ParametersAreNonnullByDefault
-    private void insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
-        Inventory inv = inventories.get(inputTarget.getLocation());
-
-        if (inv != null) {
-            ItemStack rest = item;
-
-            // Prefer restoring the item to the slot it was withdrawn from.
-            if (inv.getItem(previousSlot) == null) {
-                rest = Slimefun.getItemStackService().addItem(inv, rest, InventoryContext.CARGO_INSERT, previousSlot);
-            }
-
-            // If that slot is no longer available, use the target's normal Cargo insertion slots.
-            if (rest != null) {
-                rest = insertRemainder(inputNode, inputTarget, rest);
-            }
-
-            if (rest != null && !manager.isItemDeletionEnabled()) {
-                // If the item still couldn't be inserted, simply drop it on the ground.
-                SlimefunUtils.spawnItem(inputTarget.getLocation().add(0, 1, 0), rest, ItemSpawnReason.CARGO_OVERFLOW);
-            }
-        } else {
-            DirtyChestMenu menu = CargoUtils.getChestMenu(inputTarget);
-
-            if (menu != null) {
-                if (menu.getItemInSlot(previousSlot) == null) {
-                    menu.replaceExistingItem(previousSlot, item);
-                } else {
-                    ItemStack rest = insertRemainder(inputNode, inputTarget, item);
-
-                    if (rest != null && !manager.isItemDeletionEnabled()) {
-                        SlimefunUtils.spawnItem(
-                                inputTarget.getLocation().add(0, 1, 0), rest, ItemSpawnReason.CARGO_OVERFLOW);
-                    }
-                }
-            }
-        }
-    }
-
-    @Nullable @ParametersAreNonnullByDefault
-    private ItemStack distributeItem(ItemStack stack, Location inputNode, List<Location> outputNodes) {
-        if (outputNodes.isEmpty()) {
-            return stack;
-        }
-
+        ItemStack template = available.getItem();
         var blockData = StorageCacheUtils.getBlock(inputNode);
-        boolean roundrobin = Objects.equals(blockData.getData("round-robin"), "true");
+        boolean roundRobin = Objects.equals(blockData.getData("round-robin"), "true");
         boolean smartFill = Objects.equals(blockData.getData("smart-fill"), "true");
 
-        if (!roundrobin) {
-            // With round-robin disabled, preserve the existing destination order and fill each node in turn.
-            ItemStack item = stack;
-            for (Location output : outputNodes) {
-                if (item == null) {
-                    break;
-                }
-
-                Optional<Block> target = network.getAttachedBlock(output);
-
-                if (target.isPresent()) {
-                    int inserted = insertShare(output.getBlock(), target.get(), item, item.getAmount(), smartFill);
-                    if (inserted > 0) {
-                        item.setAmount(item.getAmount() - inserted);
-                        if (item.getAmount() <= 0) {
-                            item = null;
-                        }
-                    }
+        Map<Location, Integer> capacities = new HashMap<>();
+        for (Location output : destinations) {
+            Optional<Block> target = network.getAttachedBlock(output);
+            if (target.isPresent()) {
+                int capacity = CargoUtils.getInsertCapacity(
+                        network, output.getBlock(), target.get(), template, smartFill);
+                if (capacity > 0) {
+                    capacities.put(output, capacity);
                 }
             }
-
-            return item;
         }
 
-        Location previouslyServed = network.roundRobin.get(inputNode);
-        int previousIndex = previouslyServed == null ? -1 : outputNodes.indexOf(previouslyServed);
-        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % outputNodes.size();
+        Map<Location, Integer> plan = createTransferPlan(destinations, capacities, template.getAmount(), roundRobin, inputNode);
+        int plannedAmount = plan.values().stream().mapToInt(Integer::intValue).sum();
+        if (plannedAmount <= 0) {
+            return;
+        }
 
-        Deque<Location> destinations = new ArrayDeque<>(outputNodes);
-        roundRobinSort(startIndex, destinations);
+        // Withdraw only the amount that the frozen destination plan can accommodate.
+        ItemStackAndInteger withdrawn = CargoUtils.withdraw(
+                network, inventories, inputNode.getBlock(), inputTarget, plannedAmount);
+        if (withdrawn == null) {
+            return;
+        }
 
-        ItemStack item = stack;
-        List<Location> candidates = new ArrayList<>(destinations);
-        Location lastServed = null;
-
-        // Repeat with nodes that accepted their full share. This lets earlier nodes take
-        // any remaining supply when a later node is unavailable or has limited capacity.
-        while (item != null && item.getAmount() > 0 && !candidates.isEmpty()) {
-            int remainingNodes = candidates.size();
-            List<Location> nextCandidates = new ArrayList<>();
-            Location lastFullyServed = null;
-
-            for (Location output : candidates) {
-                if (item == null || item.getAmount() <= 0) {
-                    break;
-                }
-
-                // Give each remaining node an equal share of the supply still available.
-                int share = calculateShare(item.getAmount(), remainingNodes);
-                int inserted = 0;
-                Optional<Block> target = network.getAttachedBlock(output);
-
-                if (target.isPresent()) {
-                    inserted = insertShare(output.getBlock(), target.get(), item, share, smartFill);
-                }
-
-                if (inserted > 0) {
-                    item.setAmount(item.getAmount() - inserted);
-                    lastServed = output;
-                    if (item.getAmount() <= 0) {
-                        item = null;
-                        break;
-                    }
-                }
-
-                // A node that accepted less than its share could not accept more this pass.
-                // Only nodes that accepted the full share need another opportunity.
-                if (inserted == share && inserted > 0) {
-                    nextCandidates.add(output);
-                    lastFullyServed = output;
-                }
-
-                remainingNodes--;
-            }
-
-            if (nextCandidates.isEmpty()) {
+        ItemStack remaining = withdrawn.getItem();
+        for (Map.Entry<Location, Integer> allocation : plan.entrySet()) {
+            if (remaining == null || remaining.getAmount() <= 0) {
                 break;
             }
 
-            // Rotate the next pass so the node after the last fully served node goes first.
-            if (lastFullyServed != null) {
-                int nextStart = (nextCandidates.indexOf(lastFullyServed) + 1) % nextCandidates.size();
-                Deque<Location> nextDestinations = new ArrayDeque<>(nextCandidates);
-                roundRobinSort(nextStart, nextDestinations);
-                candidates = new ArrayList<>(nextDestinations);
-            } else {
-                candidates = nextCandidates;
+            Optional<Block> target = network.getAttachedBlock(allocation.getKey());
+            if (target.isEmpty()) {
+                continue;
+            }
+
+            int requested = Math.min(allocation.getValue(), remaining.getAmount());
+            int inserted = insertShare(
+                    allocation.getKey().getBlock(), target.get(), remaining, requested, smartFill);
+            if (inserted > 0) {
+                remaining.setAmount(remaining.getAmount() - inserted);
+                if (remaining.getAmount() <= 0) {
+                    remaining = null;
+                }
             }
         }
 
-        if (lastServed != null) {
-            // Store the actual node, not a list index, so network changes cannot corrupt the rotation.
-            network.roundRobin.put(inputNode, lastServed);
+        if (remaining != null && remaining.getAmount() > 0) {
+            insertItem(inputNode, inputTarget, withdrawn.getInt(), remaining);
         }
 
-        return item != null && item.getAmount() > 0 ? item : null;
+        if (roundRobin && !plan.isEmpty()) {
+            Location last = null;
+            for (Location output : plan.keySet()) {
+                last = output;
+            }
+            if (last != null) {
+                network.roundRobin.put(inputNode, last);
+            }
+        }
+    }
+
+    /**
+     * Builds a capacity-first transfer plan. The returned allocations are fixed before
+     * withdrawal begins; execution never recalculates or redistributes them.
+     */
+    private Map<Location, Integer> createTransferPlan(
+            List<Location> destinations,
+            Map<Location, Integer> capacities,
+            int available,
+            boolean roundRobin,
+            Location inputNode) {
+        Map<Location, Integer> plan = new java.util.LinkedHashMap<>();
+        if (!roundRobin) {
+            int remaining = available;
+            for (Location output : destinations) {
+                int capacity = capacities.getOrDefault(output, 0);
+                int amount = Math.min(remaining, capacity);
+                if (amount > 0) {
+                    plan.put(output, amount);
+                    remaining -= amount;
+                }
+                if (remaining <= 0) {
+                    break;
+                }
+            }
+            return plan;
+        }
+
+        Location previouslyServed = network.roundRobin.get(inputNode);
+        int previousIndex = previouslyServed == null ? -1 : destinations.indexOf(previouslyServed);
+        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % destinations.size();
+        List<Location> active = new ArrayList<>();
+        for (int i = 0; i < destinations.size(); i++) {
+            Location output = destinations.get((startIndex + i) % destinations.size());
+            if (capacities.getOrDefault(output, 0) > 0) {
+                active.add(output);
+            }
+        }
+
+        int remaining = available;
+        while (remaining > 0 && !active.isEmpty()) {
+            int share = calculateShare(remaining, active.size());
+            List<Location> next = new ArrayList<>();
+            for (Location output : active) {
+                int alreadyPlanned = plan.getOrDefault(output, 0);
+                int room = capacities.get(output) - alreadyPlanned;
+                int amount = Math.min(share, room);
+                if (amount > 0) {
+                    plan.put(output, alreadyPlanned + amount);
+                    remaining -= amount;
+                }
+                if (room >= share && remaining > 0) {
+                    next.add(output);
+                }
+            }
+            if (next.size() == active.size() && remaining > 0) {
+                // Every active node had enough capacity for its share; continue to use
+                // the same rotating order for the remaining supply.
+                active = next;
+            } else {
+                active = next;
+            }
+        }
+        return plan;
     }
 
     /**
