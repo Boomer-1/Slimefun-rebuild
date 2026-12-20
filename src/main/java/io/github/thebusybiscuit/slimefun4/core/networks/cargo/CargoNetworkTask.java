@@ -127,8 +127,7 @@ class CargoNetworkTask implements Runnable {
 
             // If that slot is no longer available, use the target's normal Cargo insertion slots.
             if (rest != null) {
-                ItemStackWrapper wrapper = ItemStackWrapper.wrap(rest);
-                rest = CargoUtils.insert(network, inventories, inputNode.getBlock(), inputTarget, false, rest, wrapper);
+                rest = insertRemainder(inputNode, inputTarget, rest);
             }
 
             if (rest != null && !manager.isItemDeletionEnabled()) {
@@ -142,9 +141,7 @@ class CargoNetworkTask implements Runnable {
                 if (menu.getItemInSlot(previousSlot) == null) {
                     menu.replaceExistingItem(previousSlot, item);
                 } else {
-                    ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
-                    ItemStack rest = CargoUtils.insert(
-                            network, inventories, inputNode.getBlock(), inputTarget, false, item, wrapper);
+                    ItemStack rest = insertRemainder(inputNode, inputTarget, item);
 
                     if (rest != null && !manager.isItemDeletionEnabled()) {
                         SlimefunUtils.spawnItem(
@@ -276,6 +273,28 @@ class CargoNetworkTask implements Runnable {
         }
 
         return 1 + (remainingItems - 1) / remainingNodes;
+    }
+
+    /**
+     * Repeatedly returns leftover items to the input inventory until all items are inserted
+     * or CargoUtils cannot make further progress in any eligible slot.
+     */
+    @Nullable @ParametersAreNonnullByDefault
+    private ItemStack insertRemainder(Location inputNode, Block inputTarget, ItemStack item) {
+        ItemStack remainder = item;
+
+        while (remainder != null && remainder.getAmount() > 0) {
+            int amountBefore = remainder.getAmount();
+            ItemStackWrapper wrapper = ItemStackWrapper.wrap(remainder);
+            remainder = CargoUtils.insert(
+                    network, inventories, inputNode.getBlock(), inputTarget, false, remainder, wrapper);
+
+            if (remainder != null && remainder.getAmount() >= amountBefore) {
+                break;
+            }
+        }
+
+        return remainder;
     }
 
     /**
