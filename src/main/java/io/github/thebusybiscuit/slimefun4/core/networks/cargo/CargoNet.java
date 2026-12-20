@@ -46,7 +46,28 @@ public class CargoNet extends AbstractItemNetwork implements HologramOwner {
     private final Set<Location> outputNodes = new HashSet<>();
 
     protected final Map<Location, Location> roundRobin = new HashMap<>();
+    private final Map<Location, List<ItemStackAndInteger>> pendingReturns = new HashMap<>();
     private int tickDelayThreshold = 0;
+
+    void queuePendingReturn(@Nonnull Location inputNode, @Nonnull ItemStack item, int previousSlot) {
+        pendingReturns
+                .computeIfAbsent(inputNode, key -> new LinkedList<>())
+                .add(new ItemStackAndInteger(item.clone(), previousSlot));
+    }
+
+    @Nonnull List<ItemStackAndInteger> getPendingReturns(@Nonnull Location inputNode) {
+        return pendingReturns.getOrDefault(inputNode, List.of());
+    }
+
+    void removePendingReturn(@Nonnull Location inputNode, @Nonnull ItemStackAndInteger pendingReturn) {
+        List<ItemStackAndInteger> returns = pendingReturns.get(inputNode);
+        if (returns != null) {
+            returns.remove(pendingReturn);
+            if (returns.isEmpty()) {
+                pendingReturns.remove(inputNode);
+            }
+        }
+    }
 
     public static @Nullable CargoNet getNetworkFromLocation(@Nonnull Location l) {
         return Slimefun.getNetworkManager()
