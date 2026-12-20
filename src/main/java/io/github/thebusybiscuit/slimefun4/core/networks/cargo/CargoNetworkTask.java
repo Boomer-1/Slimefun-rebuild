@@ -181,12 +181,23 @@ class CargoNetworkTask implements Runnable {
             int available,
             boolean roundRobin,
             Location inputNode) {
-        Map<Location, Integer> plan = new java.util.LinkedHashMap<>();
+        Location previouslyServed = network.roundRobin.get(inputNode);
+        int previousIndex = previouslyServed == null ? -1 : destinations.indexOf(previouslyServed);
+        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % destinations.size();
+        return createTransferPlan(destinations, capacities, available, roundRobin, startIndex);
+    }
+
+    static <T> Map<T, Integer> createTransferPlan(
+            List<T> destinations, Map<T, Integer> capacities, int available, boolean roundRobin, int startIndex) {
+        Map<T, Integer> plan = new java.util.LinkedHashMap<>();
+        if (available <= 0 || destinations.isEmpty()) {
+            return plan;
+        }
+
         if (!roundRobin) {
             int remaining = available;
-            for (Location output : destinations) {
-                int capacity = capacities.getOrDefault(output, 0);
-                int amount = Math.min(remaining, capacity);
+            for (T output : destinations) {
+                int amount = Math.min(remaining, capacities.getOrDefault(output, 0));
                 if (amount > 0) {
                     plan.put(output, amount);
                     remaining -= amount;
@@ -198,12 +209,9 @@ class CargoNetworkTask implements Runnable {
             return plan;
         }
 
-        Location previouslyServed = network.roundRobin.get(inputNode);
-        int previousIndex = previouslyServed == null ? -1 : destinations.indexOf(previouslyServed);
-        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % destinations.size();
-        List<Location> active = new ArrayList<>();
+        List<T> active = new ArrayList<>();
         for (int i = 0; i < destinations.size(); i++) {
-            Location output = destinations.get((startIndex + i) % destinations.size());
+            T output = destinations.get((startIndex + i) % destinations.size());
             if (capacities.getOrDefault(output, 0) > 0) {
                 active.add(output);
             }
@@ -212,26 +220,19 @@ class CargoNetworkTask implements Runnable {
         int remaining = available;
         while (remaining > 0 && !active.isEmpty()) {
             int share = calculateShare(remaining, active.size());
-            List<Location> next = new ArrayList<>();
-            for (Location output : active) {
-                int alreadyPlanned = plan.getOrDefault(output, 0);
-                int room = capacities.get(output) - alreadyPlanned;
-                int amount = Math.min(share, room);
+            List<T> next = new ArrayList<>();
+            for (T output : active) {
+                int room = capacities.get(output) - plan.getOrDefault(output, 0);
+                int amount = Math.min(remaining, Math.min(share, room));
                 if (amount > 0) {
-                    plan.put(output, alreadyPlanned + amount);
+                    plan.merge(output, amount, Integer::sum);
                     remaining -= amount;
                 }
                 if (room >= share && remaining > 0) {
                     next.add(output);
                 }
             }
-            if (next.size() == active.size() && remaining > 0) {
-                // Every active node had enough capacity for its share; continue to use
-                // the same rotating order for the remaining supply.
-                active = next;
-            } else {
-                active = next;
-            }
+            active = next;
         }
         return plan;
     }
