@@ -222,19 +222,26 @@ class CargoNetworkTask implements Runnable {
 
         int remaining = available;
         while (remaining > 0 && !active.isEmpty()) {
-            int share = calculateShare(remaining, active.size());
+            int share = remaining / active.size();
+            int extra = remaining % active.size();
             List<T> next = new ArrayList<>();
-            for (T output : active) {
+
+            for (int i = 0; i < active.size(); i++) {
+                T output = active.get(i);
                 int room = capacities.get(output) - plan.getOrDefault(output, 0);
-                int amount = Math.min(remaining, Math.min(share, room));
+                int requested = share + (i < extra ? 1 : 0);
+                int amount = Math.min(requested, room);
+
                 if (amount > 0) {
                     plan.merge(output, amount, Integer::sum);
                     remaining -= amount;
                 }
-                if (room >= share && remaining > 0) {
+
+                if (room > amount) {
                     next.add(output);
                 }
             }
+
             active = next;
         }
         return plan;
