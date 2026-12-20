@@ -104,6 +104,12 @@ class CargoNetworkTask implements Runnable {
         }
 
         ItemStack template = available.getItem();
+        int availableAmount = CargoUtils.countWithdrawable(
+                network, inventories, inputNode.getBlock(), inputTarget, template);
+        availableAmount = Math.min(availableAmount, template.getMaxStackSize());
+        if (availableAmount <= 0) {
+            return;
+        }
         var blockData = StorageCacheUtils.getBlock(inputNode);
         boolean roundRobin = Objects.equals(blockData.getData("round-robin"), "true");
         boolean smartFill = Objects.equals(blockData.getData("smart-fill"), "true");
@@ -121,7 +127,7 @@ class CargoNetworkTask implements Runnable {
         }
 
         Map<Location, Integer> plan = createTransferPlan(
-                destinations, capacities, template.getAmount(), roundRobin, inputNode);
+                destinations, capacities, availableAmount, roundRobin, inputNode);
         int plannedAmount = plan.values().stream().mapToInt(Integer::intValue).sum();
         if (plannedAmount <= 0) {
             return;
@@ -129,7 +135,7 @@ class CargoNetworkTask implements Runnable {
 
         // Withdraw only the amount that the frozen destination plan can accommodate.
         ItemStackAndInteger withdrawn = CargoUtils.withdraw(
-                network, inventories, inputNode.getBlock(), inputTarget, plannedAmount);
+                network, inventories, inputNode.getBlock(), inputTarget, template, plannedAmount);
         if (withdrawn == null) {
             return;
         }
