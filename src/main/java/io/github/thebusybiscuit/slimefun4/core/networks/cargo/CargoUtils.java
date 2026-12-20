@@ -365,7 +365,8 @@ final class CargoUtils {
     }
 
     @Nullable static ItemStackAndInteger withdraw(
-            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target, int amount) {
+            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target,
+            ItemStack expected, int amount) {
         if (amount <= 0) {
             return null;
         }
@@ -393,6 +394,7 @@ final class CargoUtils {
         }
 
         ItemStack template = null;
+        ItemStackWrapper expectedWrapper = ItemStackWrapper.wrap(expected);
         int firstSlot = -1;
         int remaining = amount;
         int[] slots;
@@ -408,7 +410,8 @@ final class CargoUtils {
 
         for (int slot : slots) {
             ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
-            if (!matchesFilter(network, node, item)) {
+            if (!matchesFilter(network, node, item)
+                    || !SlimefunUtils.isItemSimilar(ItemStackWrapper.wrap(item), expectedWrapper, true, false)) {
                 continue;
             }
             if (template != null
