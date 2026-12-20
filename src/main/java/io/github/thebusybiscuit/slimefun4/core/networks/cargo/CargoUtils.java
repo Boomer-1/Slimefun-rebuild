@@ -244,9 +244,6 @@ final class CargoUtils {
             if (template == null) {
                 template = item.clone();
                 firstSlot = slot;
-            } else if (SlimefunUtils.isItemSimilar(
-                    ItemStackWrapper.wrap(item), ItemStackWrapper.wrap(template), true, false)) {
-                // Keep the template as a valid single stack. Total availability is counted separately.
             }
         }
         return template == null ? null : new ItemStackAndInteger(template, firstSlot);
