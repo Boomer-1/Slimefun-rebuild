@@ -135,6 +135,7 @@ class CargoNetworkTask implements Runnable {
         }
 
         ItemStack remaining = withdrawn.getItem();
+        Location lastServed = null;
         for (Map.Entry<Location, Integer> allocation : plan.entrySet()) {
             if (remaining == null || remaining.getAmount() <= 0) {
                 break;
@@ -149,6 +150,7 @@ class CargoNetworkTask implements Runnable {
             int inserted = insertShare(
                     allocation.getKey().getBlock(), target.get(), remaining, requested, smartFill);
             if (inserted > 0) {
+                lastServed = allocation.getKey();
                 remaining.setAmount(remaining.getAmount() - inserted);
                 if (remaining.getAmount() <= 0) {
                     remaining = null;
@@ -160,14 +162,8 @@ class CargoNetworkTask implements Runnable {
             insertItem(inputNode, inputTarget, withdrawn.getInt(), remaining);
         }
 
-        if (roundRobin && !plan.isEmpty()) {
-            Location last = null;
-            for (Location output : plan.keySet()) {
-                last = output;
-            }
-            if (last != null) {
-                network.roundRobin.put(inputNode, last);
-            }
+        if (roundRobin && lastServed != null) {
+            network.roundRobin.put(inputNode, lastServed);
         }
     }
 
