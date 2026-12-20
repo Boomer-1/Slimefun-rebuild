@@ -204,6 +204,249 @@ final class CargoUtils {
         return null;
     }
 
+    @Nullable static ItemStackAndInteger peekWithdraw(
+            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target) {
+        DirtyChestMenu menu = getChestMenu(target);
+        Inventory inventory = menu == null ? null : menu.toInventory();
+        if (menu == null && hasInventory(target)) {
+            inventory = inventories.get(target.getLocation());
+            if (inventory == null) {
+                BlockState state = target.getState(false);
+                if (!(state instanceof InventoryHolder holder)) {
+                    return null;
+                }
+                inventory = holder.getInventory();
+                inventories.put(target.getLocation(), inventory);
+            }
+        }
+        if (inventory == null) {
+            return null;
+        }
+
+        int[] slots;
+        if (menu != null) {
+            slots = menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null);
+        } else {
+            int[] range = getOutputSlotRange(inventory);
+            slots = new int[range[1] - range[0]];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = range[0] + i;
+            }
+        }
+
+        ItemStack template = null;
+        int firstSlot = -1;
+        for (int slot : slots) {
+            ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (!matchesFilter(network, node, item)) {
+                continue;
+            }
+            if (template == null) {
+                template = item.clone();
+                firstSlot = slot;
+            }
+        }
+        return template == null ? null : new ItemStackAndInteger(template, firstSlot);
+    }
+
+    /**
+     * Counts matching items across all source slots without combining them into an oversized ItemStack.
+     */
+    static int countWithdrawable(
+            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target,
+            ItemStack template) {
+        DirtyChestMenu menu = getChestMenu(target);
+        Inventory inventory = menu == null ? inventories.get(target.getLocation()) : menu.toInventory();
+        if (menu == null && inventory == null && hasInventory(target)) {
+            BlockState state = target.getState(false);
+            if (state instanceof InventoryHolder holder) {
+                inventory = holder.getInventory();
+                inventories.put(target.getLocation(), inventory);
+            }
+        }
+        if (inventory == null) {
+            return 0;
+        }
+
+        int[] slots;
+        if (menu != null) {
+            slots = menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null);
+        } else {
+            int[] range = getOutputSlotRange(inventory);
+            slots = new int[range[1] - range[0]];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = range[0] + i;
+            }
+        }
+
+        int total = 0;
+        ItemStackWrapper wrapper = ItemStackWrapper.wrap(template);
+        for (int slot : slots) {
+            ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (matchesFilter(network, node, item)
+                    && SlimefunUtils.isItemSimilar(ItemStackWrapper.wrap(item), wrapper, true, false)) {
+                total += item.getAmount();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Measures insertion capacity without changing the destination inventory.
+     * This mirrors the slot, filter, virtual-item, and stack-limit rules used by insert().
+     */
+    static int getInsertCapacity(
+            AbstractItemNetwork network, Block node, Block target, ItemStack template, boolean smartFill) {
+        if (!matchesFilter(network, node, template)) {
+            return 0;
+        }
+
+        DirtyChestMenu menu = getChestMenu(target);
+        Inventory inventory = menu == null ? null : menu.toInventory();
+        if (menu == null && hasInventory(target)) {
+            BlockState state = target.getState(false);
+            if (state instanceof InventoryHolder holder) {
+                inventory = holder.getInventory();
+            }
+        }
+        if (inventory == null || (menu == null && !InvUtils.isItemAllowed(template.getType(), inventory.getType()))) {
+            return 0;
+        }
+
+        ItemStackWrapper wrapper = ItemStackWrapper.wrap(template);
+        int capacity = 0;
+        int[] range = menu == null
+                ? getInputSlotRange(inventory, template)
+                : null;
+        int[] slots = menu == null
+                ? null
+                : menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.INSERT, wrapper);
+        int count = menu == null ? range[1] - range[0] : slots.length;
+
+        for (int index = 0; index < count; index++) {
+            int slot = menu == null ? range[0] + index : slots[index];
+            ItemStack existing = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (existing == null || existing.getType().isAir()) {
+                if (!Slimefun.getItemStackService().canInsertIntoEmptySlot(template, InventoryContext.CARGO_INSERT)) {
+                    continue;
+                }
+                int max = Math.min(
+                        Slimefun.getItemStackService().getMaxStackSize(
+                                template, InventoryContext.CARGO_INSERT, template.getMaxStackSize()),
+                        inventory.getMaxStackSize());
+                capacity += max;
+                if (smartFill) {
+                    return capacity;
+                }
+                continue;
+            }
+
+            int max = Math.min(
+                    Slimefun.getItemStackService().getMaxStackSize(
+                            existing, InventoryContext.CARGO_INSERT, existing.getType().getMaxStackSize()),
+                    inventory.getMaxStackSize());
+            ComparisonResult comparison =
+                    Slimefun.getItemStackService().matches(existing, template, MatchContext.STACK_MERGE);
+            if (comparison == ComparisonResult.NO_MATCH
+                    || (comparison != ComparisonResult.MATCH
+                            && !SlimefunUtils.isItemSimilarWithoutVirtualItems(existing, wrapper, true, false))) {
+                continue;
+            }
+            int room = Math.max(0, max - existing.getAmount());
+            capacity += room;
+            if (smartFill) {
+                return capacity;
+            }
+        }
+        return capacity;
+    }
+
+    @Nullable static ItemStackAndInteger withdraw(
+            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target,
+            ItemStack expected, int amount) {
+        if (amount <= 0) {
+            return null;
+        }
+        DirtyChestMenu menu = getChestMenu(target);
+        Inventory inventory = menu == null ? null : menu.toInventory();
+        if (menu == null && hasInventory(target)) {
+            inventory = inventories.get(target.getLocation());
+            if (inventory == null) {
+                BlockState state = target.getState(false);
+                if (!(state instanceof InventoryHolder holder)) {
+                    return null;
+                }
+                inventory = holder.getInventory();
+                inventories.put(target.getLocation(), inventory);
+            }
+        }
+        if (inventory == null) {
+            return null;
+        }
+
+        var event = new CargoWithdrawEvent(node, target, inventory);
+        Bukkit.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return null;
+        }
+
+        ItemStack template = null;
+        ItemStackWrapper expectedWrapper = ItemStackWrapper.wrap(expected);
+        int firstSlot = -1;
+        int remaining = amount;
+        int[] slots;
+        if (menu != null) {
+            slots = menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null);
+        } else {
+            int[] range = getOutputSlotRange(inventory);
+            slots = new int[range[1] - range[0]];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = range[0] + i;
+            }
+        }
+
+        for (int slot : slots) {
+            ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (!matchesFilter(network, node, item)
+                    || !SlimefunUtils.isItemSimilar(ItemStackWrapper.wrap(item), expectedWrapper, true, false)) {
+                continue;
+            }
+            if (template != null
+                    && !SlimefunUtils.isItemSimilar(
+                            ItemStackWrapper.wrap(item), ItemStackWrapper.wrap(template), true, false)) {
+                continue;
+            }
+            if (template == null) {
+                template = item.clone();
+                template.setAmount(0);
+                firstSlot = slot;
+            }
+
+            int taken = Math.min(remaining, item.getAmount());
+            template.setAmount(template.getAmount() + taken);
+            remaining -= taken;
+            if (taken == item.getAmount()) {
+                if (menu == null) {
+                    inventory.setItem(slot, null);
+                } else {
+                    menu.replaceExistingItem(slot, null);
+                }
+            } else {
+                item.setAmount(item.getAmount() - taken);
+                if (menu == null) {
+                    inventory.setItem(slot, item);
+                } else {
+                    menu.replaceExistingItem(slot, item);
+                }
+            }
+            if (remaining <= 0) {
+                break;
+            }
+        }
+
+        return template == null ? null : new ItemStackAndInteger(template, firstSlot);
+    }
+
     @Nullable static ItemStackAndInteger withdraw(
             AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target) {
         DirtyChestMenu menu = getChestMenu(target);

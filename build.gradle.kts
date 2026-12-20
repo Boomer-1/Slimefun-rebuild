@@ -50,6 +50,7 @@ dependencies {
     testAnnotationProcessor(libs.lombok)
 
     compileOnly(libs.log4j.core)
+    testImplementation(libs.paper.api)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
 

@@ -2,18 +2,11 @@ package io.github.thebusybiscuit.slimefun4.core.networks.cargo;
 
 import com.xzavier0722.mc.plugin.slimefun4.storage.util.StorageCacheUtils;
 import io.github.bakedlibs.dough.blocks.BlockPosition;
-import io.github.thebusybiscuit.slimefun4.api.items.ItemSpawnReason;
 import io.github.thebusybiscuit.slimefun4.api.items.SlimefunItem;
-import io.github.thebusybiscuit.slimefun4.api.items.virtual.VirtualItemHandler.InventoryContext;
-import io.github.thebusybiscuit.slimefun4.core.networks.NetworkManager;
 import io.github.thebusybiscuit.slimefun4.implementation.Slimefun;
 import io.github.thebusybiscuit.slimefun4.implementation.SlimefunItems;
-import io.github.thebusybiscuit.slimefun4.utils.SlimefunUtils;
 import io.github.thebusybiscuit.slimefun4.utils.itemstack.ItemStackWrapper;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +36,6 @@ import org.bukkit.inventory.ItemStack;
  */
 class CargoNetworkTask implements Runnable {
 
-    private final NetworkManager manager;
     private final CargoNet network;
     private final Map<Location, Inventory> inventories = new HashMap<>();
 
@@ -53,7 +45,6 @@ class CargoNetworkTask implements Runnable {
     @ParametersAreNonnullByDefault
     CargoNetworkTask(CargoNet network, Map<Location, Integer> inputs, Map<Integer, List<Location>> outputs) {
         this.network = network;
-        this.manager = Slimefun.getNetworkManager();
 
         this.inputs = inputs;
         this.outputs = outputs;
@@ -95,127 +86,263 @@ class CargoNetworkTask implements Runnable {
     @ParametersAreNonnullByDefault
     private void routeItems(
             Location inputNode, Block inputTarget, int frequency, Map<Integer, List<Location>> outputNodes) {
-        ItemStackAndInteger slot = CargoUtils.withdraw(network, inventories, inputNode.getBlock(), inputTarget);
+        for (ItemStackAndInteger pendingReturn : new ArrayList<>(network.getPendingReturns(inputNode))) {
+            if (insertItem(inputNode, inputTarget, pendingReturn.getInt(), pendingReturn.getItem())) {
+                network.removePendingReturn(inputNode, pendingReturn);
+            }
+        }
 
-        if (slot == null) {
+        ItemStackAndInteger available =
+                CargoUtils.peekWithdraw(network, inventories, inputNode.getBlock(), inputTarget);
+        if (available == null) {
             return;
         }
 
-        ItemStack stack = slot.getItem();
-        int previousSlot = slot.getInt();
         List<Location> destinations = outputNodes.get(frequency);
-
-        if (destinations != null) {
-            stack = distributeItem(stack, inputNode, destinations);
+        if (destinations == null || destinations.isEmpty()) {
+            return;
         }
 
-        if (stack != null) {
-            insertItem(inputTarget, previousSlot, stack);
+        ItemStack template = available.getItem();
+        int availableAmount = CargoUtils.countWithdrawable(
+                network, inventories, inputNode.getBlock(), inputTarget, template);
+        availableAmount = Math.min(availableAmount, template.getMaxStackSize());
+        if (availableAmount <= 0) {
+            return;
         }
-    }
-
-    @ParametersAreNonnullByDefault
-    private void insertItem(Block inputTarget, int previousSlot, ItemStack item) {
-        Inventory inv = inventories.get(inputTarget.getLocation());
-
-        if (inv != null) {
-            ItemStack rest;
-
-            // Check if the original slot hasn't been occupied in the meantime
-            if (inv.getItem(previousSlot) == null) {
-                rest = Slimefun.getItemStackService().addItem(inv, item, InventoryContext.CARGO_INSERT, previousSlot);
-                if (rest != null) {
-                    rest = Slimefun.getItemStackService().addItem(inv, rest, InventoryContext.CARGO_INSERT);
-                }
-            } else {
-                // Try to add the item into another available slot then
-                rest = Slimefun.getItemStackService().addItem(inv, item, InventoryContext.CARGO_INSERT);
-            }
-
-            if (rest != null && !manager.isItemDeletionEnabled()) {
-                // If the item still couldn't be inserted, simply drop it on the ground
-                SlimefunUtils.spawnItem(inputTarget.getLocation().add(0, 1, 0), rest, ItemSpawnReason.CARGO_OVERFLOW);
-            }
-        } else {
-            DirtyChestMenu menu = CargoUtils.getChestMenu(inputTarget);
-
-            if (menu != null) {
-                if (menu.getItemInSlot(previousSlot) == null) {
-                    menu.replaceExistingItem(previousSlot, item);
-                } else if (!manager.isItemDeletionEnabled()) {
-                    SlimefunUtils.spawnItem(
-                            inputTarget.getLocation().add(0, 1, 0), item, ItemSpawnReason.CARGO_OVERFLOW);
-                }
-            }
-        }
-    }
-
-    @Nullable @ParametersAreNonnullByDefault
-    private ItemStack distributeItem(ItemStack stack, Location inputNode, List<Location> outputNodes) {
-        ItemStack item = stack;
-
         var blockData = StorageCacheUtils.getBlock(inputNode);
-        boolean roundrobin = Objects.equals(blockData.getData("round-robin"), "true");
+        boolean roundRobin = Objects.equals(blockData.getData("round-robin"), "true");
         boolean smartFill = Objects.equals(blockData.getData("smart-fill"), "true");
 
-        int index = 0;
-        Collection<Location> destinations;
-        if (roundrobin) {
-            // The current round-robin index of the (unsorted) outputNodes list,
-            // or the index at which to start searching for valid output nodes
-            index = network.roundRobin.getOrDefault(inputNode, 0);
-            // Use an ArrayDeque to perform round-robin sorting
-            // Since the impl for roundRobinSort just does Deque.addLast(Deque#removeFirst)
-            // An ArrayDequeue is preferable as opposed to a LinkedList:
-            // - The number of elements does not change.
-            // - ArrayDequeue has better iterative performance
-            Deque<Location> tempDestinations = new ArrayDeque<>(outputNodes);
-            roundRobinSort(index, tempDestinations);
-            destinations = tempDestinations;
-        } else {
-            // Using an ArrayList here since we won't need to sort the destinations
-            // The ArrayList has the best performance for iteration bar a primitive array
-            destinations = new ArrayList<>(outputNodes);
-        }
-
+        Map<Location, Integer> capacities = new HashMap<>();
         for (Location output : destinations) {
             Optional<Block> target = network.getAttachedBlock(output);
-
             if (target.isPresent()) {
-                ItemStackWrapper wrapper = ItemStackWrapper.wrap(item);
-                item = CargoUtils.insert(
-                        network, inventories, output.getBlock(), target.get(), smartFill, item, wrapper);
-
-                if (item == null) {
-                    if (roundrobin) {
-                        // The output was valid, set the round robin index to the node after this one
-                        network.roundRobin.put(inputNode, (index + 1) % outputNodes.size());
-                    }
-                    break;
+                int capacity = CargoUtils.getInsertCapacity(
+                        network, output.getBlock(), target.get(), template, smartFill);
+                if (capacity > 0) {
+                    capacities.put(output, capacity);
                 }
             }
-            index++;
         }
 
-        return item;
+        Map<Location, Integer> plan = createTransferPlan(
+                destinations, capacities, availableAmount, roundRobin, inputNode);
+        int plannedAmount = plan.values().stream().mapToInt(Integer::intValue).sum();
+        if (plannedAmount <= 0) {
+            return;
+        }
+
+        // Withdraw only the amount that the frozen destination plan can accommodate.
+        ItemStackAndInteger withdrawn = CargoUtils.withdraw(
+                network, inventories, inputNode.getBlock(), inputTarget, template, plannedAmount);
+        if (withdrawn == null) {
+            return;
+        }
+
+        ItemStack remaining = withdrawn.getItem();
+        Location lastServed = null;
+        for (Map.Entry<Location, Integer> allocation : plan.entrySet()) {
+            if (remaining == null || remaining.getAmount() <= 0) {
+                break;
+            }
+
+            Optional<Block> target = network.getAttachedBlock(allocation.getKey());
+            if (target.isEmpty()) {
+                continue;
+            }
+
+            int requested = Math.min(allocation.getValue(), remaining.getAmount());
+            int inserted = insertShare(
+                    allocation.getKey().getBlock(), target.get(), remaining, requested, smartFill);
+            if (inserted > 0) {
+                lastServed = allocation.getKey();
+                remaining.setAmount(remaining.getAmount() - inserted);
+                if (remaining.getAmount() <= 0) {
+                    remaining = null;
+                }
+            }
+        }
+
+        if (remaining != null && remaining.getAmount() > 0
+                && !insertItem(inputNode, inputTarget, withdrawn.getInt(), remaining)) {
+            network.queuePendingReturn(inputNode, remaining, withdrawn.getInt());
+        }
+
+        if (roundRobin && lastServed != null) {
+            network.roundRobin.put(inputNode, lastServed);
+        }
     }
 
     /**
-     * This method sorts a given {@link Deque} of output node locations using a semi-accurate
-     * round-robin method.
-     *
-     * @param index
-     *            The round-robin index of the input node
-     * @param outputNodes
-     *            A {@link Deque} of {@link Location Locations} of the output nodes
+     * Builds a capacity-first transfer plan. The returned allocations are fixed before
+     * withdrawal begins; execution never recalculates or redistributes them.
      */
-    private void roundRobinSort(int index, Deque<Location> outputNodes) {
-        if (index < outputNodes.size()) {
-            // Not ideal but actually not bad performance-wise over more elegant alternatives
-            for (int i = 0; i < index; i++) {
-                Location temp = outputNodes.removeFirst();
-                outputNodes.add(temp);
+    private Map<Location, Integer> createTransferPlan(
+            List<Location> destinations,
+            Map<Location, Integer> capacities,
+            int available,
+            boolean roundRobin,
+            Location inputNode) {
+        Location previouslyServed = network.roundRobin.get(inputNode);
+        int previousIndex = previouslyServed == null ? -1 : destinations.indexOf(previouslyServed);
+        int startIndex = previousIndex < 0 ? 0 : (previousIndex + 1) % destinations.size();
+        return createTransferPlan(destinations, capacities, available, roundRobin, startIndex);
+    }
+
+    static <T> Map<T, Integer> createTransferPlan(
+            List<T> destinations, Map<T, Integer> capacities, int available, boolean roundRobin, int startIndex) {
+        Map<T, Integer> plan = new java.util.LinkedHashMap<>();
+        if (available <= 0 || destinations.isEmpty()) {
+            return plan;
+        }
+
+        if (!roundRobin) {
+            int remaining = available;
+            for (T output : destinations) {
+                int amount = Math.min(remaining, capacities.getOrDefault(output, 0));
+                if (amount > 0) {
+                    plan.put(output, amount);
+                    remaining -= amount;
+                }
+                if (remaining <= 0) {
+                    break;
+                }
+            }
+            return plan;
+        }
+
+        List<T> active = new ArrayList<>();
+        for (int i = 0; i < destinations.size(); i++) {
+            T output = destinations.get((startIndex + i) % destinations.size());
+            if (capacities.getOrDefault(output, 0) > 0) {
+                active.add(output);
             }
         }
+
+        int remaining = available;
+        while (remaining > 0 && !active.isEmpty()) {
+            int share = remaining / active.size();
+            int extra = remaining % active.size();
+            List<T> next = new ArrayList<>();
+
+            for (int i = 0; i < active.size(); i++) {
+                T output = active.get(i);
+                int room = capacities.get(output) - plan.getOrDefault(output, 0);
+                int requested = share + (i < extra ? 1 : 0);
+                int amount = Math.min(requested, room);
+
+                if (amount > 0) {
+                    plan.merge(output, amount, Integer::sum);
+                    remaining -= amount;
+                }
+
+                if (room > amount) {
+                    next.add(output);
+                }
+            }
+
+            active = next;
+        }
+        return plan;
     }
+
+    /**
+     * Calculates an even share of the remaining supply for the remaining output nodes.
+     *
+     * @param remainingItems the number of items still available
+     * @param remainingNodes the number of output nodes still to visit
+     * @return the share assigned to the next output node
+     */
+    static int calculateShare(int remainingItems, int remainingNodes) {
+        if (remainingItems <= 0 || remainingNodes <= 0) {
+            return 0;
+        }
+
+        return 1 + (remainingItems - 1) / remainingNodes;
+    }
+
+    @ParametersAreNonnullByDefault
+    private boolean insertItem(Location inputNode, Block inputTarget, int previousSlot, ItemStack item) {
+        Inventory inventory = inventories.get(inputTarget.getLocation());
+        if (inventory != null) {
+            ItemStack existing = inventory.getItem(previousSlot);
+            if (existing == null || existing.getType().isAir()) {
+                inventory.setItem(previousSlot, item);
+                return true;
+            }
+
+            return insertRemainder(inputNode, inputTarget, item) == null;
+        }
+
+        DirtyChestMenu menu = CargoUtils.getChestMenu(inputTarget);
+        if (menu != null) {
+            ItemStack existing = menu.getItemInSlot(previousSlot);
+            if (existing == null || existing.getType().isAir()) {
+                menu.replaceExistingItem(previousSlot, item);
+                return true;
+            }
+
+            return insertRemainder(inputNode, inputTarget, item) == null;
+        }
+
+        return false;
+    }
+
+    /**
+     * Repeatedly returns leftover items to the input inventory until all items are inserted
+     * or CargoUtils cannot make further progress in any eligible slot.
+     */
+    @Nullable @ParametersAreNonnullByDefault
+    private ItemStack insertRemainder(Location inputNode, Block inputTarget, ItemStack item) {
+        ItemStack remainder = item;
+
+        while (remainder != null && remainder.getAmount() > 0) {
+            int amountBefore = remainder.getAmount();
+            ItemStackWrapper wrapper = ItemStackWrapper.wrap(remainder);
+            remainder = CargoUtils.insert(
+                    network, inventories, inputNode.getBlock(), inputTarget, false, remainder, wrapper);
+
+            if (remainder != null && remainder.getAmount() >= amountBefore) {
+                break;
+            }
+        }
+
+        return remainder;
+    }
+
+    /**
+     * Attempts to insert at most the requested share into one output node.
+     *
+     * CargoUtils.insert currently processes one eligible inventory slot per call, so repeat
+     * while the node continues accepting items. Stop immediately when an attempt makes no progress.
+     */
+    @ParametersAreNonnullByDefault
+    private int insertShare(Block node, Block target, ItemStack available, int requested, boolean smartFill) {
+        int amountToInsert = Math.min(available.getAmount(), requested);
+        ItemStack portion = available.clone();
+        portion.setAmount(amountToInsert);
+        int inserted = 0;
+
+        while (portion != null && portion.getAmount() > 0) {
+            int amountBefore = portion.getAmount();
+            ItemStackWrapper wrapper = ItemStackWrapper.wrap(portion);
+            portion = CargoUtils.insert(network, inventories, node, target, smartFill, portion, wrapper);
+
+            if (portion == null) {
+                inserted += amountBefore;
+                break;
+            }
+
+            int amountAfter = portion.getAmount();
+            inserted += amountBefore - amountAfter;
+
+            if (amountAfter >= amountBefore) {
+                break;
+            }
+        }
+
+        return inserted;
+    }
+
 }
