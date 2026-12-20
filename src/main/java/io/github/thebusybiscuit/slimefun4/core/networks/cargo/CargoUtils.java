@@ -246,10 +246,52 @@ final class CargoUtils {
                 firstSlot = slot;
             } else if (SlimefunUtils.isItemSimilar(
                     ItemStackWrapper.wrap(item), ItemStackWrapper.wrap(template), true, false)) {
-                template.setAmount(template.getAmount() + item.getAmount());
+                // Keep the template as a valid single stack. Total availability is counted separately.
             }
         }
         return template == null ? null : new ItemStackAndInteger(template, firstSlot);
+    }
+
+    /**
+     * Counts matching items across all source slots without combining them into an oversized ItemStack.
+     */
+    static int countWithdrawable(
+            AbstractItemNetwork network, Map<Location, Inventory> inventories, Block node, Block target,
+            ItemStack template) {
+        DirtyChestMenu menu = getChestMenu(target);
+        Inventory inventory = menu == null ? inventories.get(target.getLocation()) : menu.toInventory();
+        if (menu == null && inventory == null && hasInventory(target)) {
+            BlockState state = target.getState(false);
+            if (state instanceof InventoryHolder holder) {
+                inventory = holder.getInventory();
+                inventories.put(target.getLocation(), inventory);
+            }
+        }
+        if (inventory == null) {
+            return 0;
+        }
+
+        int[] slots;
+        if (menu != null) {
+            slots = menu.getPreset().getSlotsAccessedByItemTransport(menu, ItemTransportFlow.WITHDRAW, null);
+        } else {
+            int[] range = getOutputSlotRange(inventory);
+            slots = new int[range[1] - range[0]];
+            for (int i = 0; i < slots.length; i++) {
+                slots[i] = range[0] + i;
+            }
+        }
+
+        int total = 0;
+        ItemStackWrapper wrapper = ItemStackWrapper.wrap(template);
+        for (int slot : slots) {
+            ItemStack item = menu == null ? inventory.getItem(slot) : menu.getItemInSlot(slot);
+            if (matchesFilter(network, node, item)
+                    && SlimefunUtils.isItemSimilar(ItemStackWrapper.wrap(item), wrapper, true, false)) {
+                total += item.getAmount();
+            }
+        }
+        return total;
     }
 
     /**
@@ -296,6 +338,9 @@ final class CargoUtils {
                                 template, InventoryContext.CARGO_INSERT, template.getMaxStackSize()),
                         inventory.getMaxStackSize());
                 capacity += max;
+                if (smartFill) {
+                    return capacity;
+                }
                 continue;
             }
 
@@ -305,14 +350,15 @@ final class CargoUtils {
                     inventory.getMaxStackSize());
             ComparisonResult comparison =
                     Slimefun.getItemStackService().matches(existing, template, MatchContext.STACK_MERGE);
-            if (comparison != ComparisonResult.MATCH
-                    && !SlimefunUtils.isItemSimilarWithoutVirtualItems(existing, wrapper, true, false)) {
+            if (comparison == ComparisonResult.NO_MATCH
+                    || (comparison != ComparisonResult.MATCH
+                            && !SlimefunUtils.isItemSimilarWithoutVirtualItems(existing, wrapper, true, false))) {
                 continue;
             }
             int room = Math.max(0, max - existing.getAmount());
             capacity += room;
-            if (smartFill && room == 0) {
-                break;
+            if (smartFill) {
+                return capacity;
             }
         }
         return capacity;
